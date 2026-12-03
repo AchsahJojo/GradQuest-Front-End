@@ -4,7 +4,7 @@ Expo app for students comparing CS-related master's programs. Sign in, save pref
 
 ## What it does
 
-- **Sign in.** Locally, use Dev login (below). GitHub OAuth works when the API has GitHub credentials. The sign-in screen still shows Discord; Discord login is not set up.
+- **Sign in.** Locally, use Dev login (below). GitHub OAuth works when the API has GitHub credentials. The sign-in screen calls `GET /api/auth/providers` and only shows Discord when the API registered it.
 - **Profile intake** on first sign-in, or whenever preferences have not been saved. Apply years are 2027, 2028, and 2029. Location states are CA, AZ, NV, and Other.
 - **Dashboard** loads `GET /api/schools/top5`. That route returns up to 10 ranked programs.
 - **Saved** is the schools you asked to be reminded about. Saving a school creates its deadline reminder.
@@ -34,6 +34,12 @@ npm start
 Web: `npm run web`. Expo serves it at `http://localhost:8081`, which is the origin the dev API expects.
 
 On the sign-in screen, choose **Dev login (local only)**. The button is hidden unless `EXPO_PUBLIC_DEV_LOGIN` is `true`, and `POST /dev/login` exists only on the Spring dev profile. A new account with no preferences goes to Profile Intake; after a successful save the app opens the dashboard.
+
+### Production / hosted builds
+
+- Set `EXPO_PUBLIC_API_BASE_URL` to the public API origin (same host students hit for OAuth).
+- Leave `EXPO_PUBLIC_DEV_LOGIN` unset or `false` so Dev login stays hidden.
+- OAuth client ids/secrets live on the API host only — never in this app’s env.
 
 ## Tests
 
