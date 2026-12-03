@@ -23,6 +23,7 @@ jest.mock("../../lib/api", () => ({
     LOGIN_GITHUB: "http://api.test/oauth2/authorization/github",
     LOGIN_DISCORD: "http://api.test/oauth2/authorization/discord",
     OAUTH_FINAL: "http://api.test/oauth2/final",
+    AUTH_PROVIDERS: "http://api.test/api/auth/providers",
   },
 }));
 
@@ -41,6 +42,13 @@ describe("OAuthScreen", () => {
   const mockBackend = ({ preferencesStatus }) => {
     let signedIn = false;
     global.fetch.mockImplementation((url) => {
+      if (String(url).includes("/api/auth/providers")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ providers: ["github", "discord"], devLoginAvailable: true }),
+        });
+      }
       if (url.includes("/dev/login")) {
         signedIn = true;
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
