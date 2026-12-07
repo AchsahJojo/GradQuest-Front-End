@@ -1,4 +1,5 @@
 import React from "react";
+import { Platform } from "react-native";
 import { render, fireEvent, waitFor } from "@testing-library/react-native";
 import OAuthScreen from "../OAuthScreen";
 import { AuthProvider, useAuth } from "../../context/AuthContext";
@@ -34,9 +35,16 @@ function SharedMeProbe() {
 }
 
 describe("OAuthScreen", () => {
+  const originalPlatformOS = Platform.OS;
+
   beforeEach(() => {
     mockReset.mockClear();
     global.fetch.mockReset();
+    Platform.OS = originalPlatformOS;
+  });
+
+  afterAll(() => {
+    Platform.OS = originalPlatformOS;
   });
 
   const mockBackend = ({ preferencesStatus }) => {
@@ -48,6 +56,9 @@ describe("OAuthScreen", () => {
           status: 200,
           json: () => Promise.resolve({ providers: ["github", "discord"], devLoginAvailable: true }),
         });
+      }
+      if (String(url).includes("/api/logout")) {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
       }
       if (url.includes("/dev/login")) {
         signedIn = true;
@@ -65,17 +76,53 @@ describe("OAuthScreen", () => {
     });
   };
 
-  const devLogin = async () => {
-    const { findByText } = render(
+  const renderScreen = () =>
+    render(
       <AuthProvider>
         <SharedMeProbe />
         <OAuthScreen />
       </AuthProvider>
     );
+
+  const devLogin = async () => {
+    const { findByText } = renderScreen();
     fireEvent.press(await findByText("Dev login (local only)"));
     await waitFor(() => expect(mockReset).toHaveBeenCalled());
     return mockReset.mock.calls[0][0].routes[0].name;
   };
+
+  it("shows neutral welcome copy for new and returning users", async () => {
+    mockBackend({ preferencesStatus: 200 });
+    const { findByText } = renderScreen();
+    expect(await findByText("Welcome to GradQuest")).toBeTruthy();
+    expect(
+      await findByText("Sign in with GitHub to get started or pick up where you left off.")
+    ).toBeTruthy();
+  });
+
+  it("on web, starts GitHub OAuth in the same tab via location.assign", async () => {
+    mockBackend({ preferencesStatus: 200 });
+    Platform.OS = "web";
+    const assign = jest.fn();
+    const previousLocation = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...previousLocation, assign, href: previousLocation?.href || "http://localhost/" },
+    });
+
+    try {
+      const { findByText } = renderScreen();
+      fireEvent.press(await findByText("GitHub"));
+      await waitFor(() =>
+        expect(assign).toHaveBeenCalledWith("http://api.test/oauth2/authorization/github")
+      );
+    } finally {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: previousLocation,
+      });
+    }
+  });
 
   it("dev login updates the shared auth state and opens the dashboard for a returning user", async () => {
     mockBackend({ preferencesStatus: 200 });
