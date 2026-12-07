@@ -14,13 +14,15 @@ import {
   Pressable,
   Linking,
   Image,
+  Platform,
+  useWindowDimensions,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSavedApps } from "../context/SavedAppsContext";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import { useAuth } from "../context/AuthContext";
 import { apiFetch } from "../lib/api";
-import { shouldShowTutorial } from "../lib/tutorial";
+import { markTutorialSeen, shouldShowTutorial } from "../lib/tutorial";
 import UnsaveConfirmModal from "../components/UnsaveConfirmModal";
 
 const PALETTE = {
@@ -39,17 +41,112 @@ const PALETTE = {
   danger: "#B00020",
 };
 
-function CoachBubble({ title, body, arrowLeftPct }) {
+/** Matches RootNavigator tabBarStyle.height so the spotlight aligns with tabs. */
+const TAB_BAR_HEIGHT = 64;
+const DIM = "rgba(0,0,0,0.55)";
+
+/**
+ * Coach-mark overlay: card + controls stack above a cutout over the tab bar
+ * so the explained tab stays visible and Continue never overlaps the card.
+ */
+function TutorialOverlay({
+  visible,
+  step,
+  bubbles,
+  onNext,
+  onBack,
+  onSkip,
+}) {
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const bottomInset = Math.max(insets.bottom, Platform.OS === "web" ? 0 : 0);
+  const tabStripHeight = TAB_BAR_HEIGHT + bottomInset;
+  const current = bubbles[step] || bubbles[0];
+  const isLast = step >= bubbles.length - 1;
+  const cardMaxWidth = width < 480 ? Math.min(width - 24, 420) : 420;
+
   return (
-    <View style={cm.wrap} pointerEvents="box-none">
-      <View style={[cm.bubble, { maxWidth: "92%" }]}>
-        <Text style={cm.title}>{title}</Text>
-        <Text style={cm.body}>{body}</Text>
+    <Modal visible={visible} transparent animationType="fade">
+      <View style={tut.root} accessibilityViewIsModal>
+        {/* Dimmed main area — card + controls in normal flow (no absolute overlap) */}
+        <View style={tut.dimBody}>
+          <View style={tut.spacer} />
+
+          <View style={tut.contentPad}>
+            <View style={[tut.cardWrap, { maxWidth: cardMaxWidth }]}>
+              <Text style={tut.stepCount}>
+                {step + 1} of {bubbles.length}
+              </Text>
+              <Text style={tut.title}>{current.title}</Text>
+              <Text style={tut.body}>{current.body}</Text>
+            </View>
+
+            <View style={tut.controls}>
+              <View style={tut.secondaryRow}>
+                <Pressable
+                  onPress={onBack}
+                  disabled={step === 0}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: step === 0 }}
+                  style={tut.secondaryBtn}
+                >
+                  <Text
+                    style={[
+                      tut.secondaryText,
+                      step === 0 && tut.secondaryTextDisabled,
+                    ]}
+                  >
+                    Back
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={onSkip}
+                  accessibilityRole="button"
+                  style={tut.secondaryBtn}
+                >
+                  <Text style={tut.secondaryText}>Skip</Text>
+                </Pressable>
+              </View>
+              <Pressable
+                style={tut.nextBtn}
+                onPress={onNext}
+                accessibilityRole="button"
+              >
+                <Text style={tut.nextText}>
+                  {isLast ? "Go to Settings" : "Continue"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {/* Full-bleed arrow so leftPct matches the equal-width tab slots */}
+          <View style={tut.arrowRow} pointerEvents="none">
+            <View
+              style={[
+                tut.arrow,
+                { left: `${current.leftPct}%`, marginLeft: -10 },
+              ]}
+            />
+          </View>
+        </View>
+
+        {/* Transparent cutouts over the real tab bar; active tab is spotlighted */}
+        <View style={[tut.tabStrip, { height: tabStripHeight }]}>
+          {bubbles.map((b, i) => {
+            const active = i === step;
+            return (
+              <View
+                key={b.title}
+                style={[tut.tabSlot, active ? tut.tabSlotActive : tut.tabSlotDim]}
+                accessibilityLabel={
+                  active ? `${b.title} (highlighted)` : undefined
+                }
+              />
+            );
+          })}
+        </View>
       </View>
-      <View style={cm.arrowWrap}>
-        <View style={[cm.arrow, { left: `${arrowLeftPct}%` }]} />
-      </View>
-    </View>
+    </Modal>
   );
 }
 
@@ -76,7 +173,7 @@ export default function DashboardScreen() {
   );
 
   // Auth + preference-based recommendations
-  const { me } = useAuth();
+  const { me, setMe } = useAuth();
 
   // Any top schools passed in via navigation (e.g., after saving preferences)
   const routeTopSchools = route?.params?.topSchools ?? null;
@@ -182,31 +279,40 @@ export default function DashboardScreen() {
   const [step, setStep] = useState(0);
 
   useEffect(() => {
-    setShowTutorial(shouldShowTutorial(me));
+    // Dev-only web preview: ?tutorialPreview=1 forces the coach marks
+    // (useful when verifying layout without a new-user session / CORS).
+    const preview =
+      typeof __DEV__ !== "undefined" &&
+      __DEV__ &&
+      Platform.OS === "web" &&
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("tutorialPreview") === "1";
+    setShowTutorial(preview || shouldShowTutorial(me));
   }, [me]);
 
   // Positions correspond to approximate centers for 4 tabs
   const bubbles = useMemo(
     () => [
+      // leftPct = center of each equal-width tab (4 tabs → 12.5 / 37.5 / 62.5 / 87.5)
       {
         title: "Dashboard",
         body: "Your home base for shortcuts and saved schools.",
-        leftPct: 12,
+        leftPct: 12.5,
       },
       {
         title: "Saved",
         body: "Quick access to the schools you’re tracking.",
-        leftPct: 39,
+        leftPct: 37.5,
       },
       {
         title: "Reminders",
         body: "Deadlines & financial aid reminders live here.",
-        leftPct: 64,
+        leftPct: 62.5,
       },
       {
         title: "Settings",
         body: "Tune your preferences to personalize results.",
-        leftPct: 88,
+        leftPct: 87.5,
       },
     ],
     []
@@ -218,6 +324,20 @@ export default function DashboardScreen() {
     } else {
       setShowTutorial(false);
       navigation.navigate("Settings", { tutorialMode: true });
+    }
+  };
+
+  const onBack = () => {
+    if (step > 0) setStep((s) => s - 1);
+  };
+
+  const onSkip = async () => {
+    setShowTutorial(false);
+    const result = await markTutorialSeen();
+    if (result.me && typeof result.me === "object") {
+      setMe({ ...(me || {}), ...result.me, tutorialSeen: true });
+    } else {
+      setMe({ ...(me || {}), tutorialSeen: true });
     }
   };
 
@@ -517,32 +637,15 @@ export default function DashboardScreen() {
         busy={unsaveBusy}
       />
 
-      {/* Tutorial overlay */}
-      <Modal
+      {/* Tutorial overlay — web-safe stacked layout with tab spotlight */}
+      <TutorialOverlay
         visible={showTutorial}
-        transparent
-        animationType="fade"
-      >
-        <View style={s.modalOverlay}>
-          <View style={s.bubbleContainer} pointerEvents="none">
-            <CoachBubble
-              title={bubbles[step].title}
-              body={bubbles[step].body}
-              arrowLeftPct={bubbles[step].leftPct}
-            />
-          </View>
-
-          <View style={s.nextContainer}>
-            <Pressable style={s.nextBtn} onPress={onNext}>
-              <Text style={s.nextText}>
-                {step < bubbles.length - 1
-                  ? "Continue"
-                  : "Go to Settings"}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+        step={step}
+        bubbles={bubbles}
+        onNext={onNext}
+        onBack={onBack}
+        onSkip={onSkip}
+      />
     </SafeAreaView>
   );
 }
@@ -743,31 +846,11 @@ const s = StyleSheet.create({
     fontWeight: "800",
   },
 
-  // Shared overlay for both models modal and tutorial modal
+  // Models modal overlay (tutorial uses its own `tut` styles)
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.35)",
     justifyContent: "flex-end",
-  },
-
-  bubbleContainer: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 72,
-    alignItems: "center",
-  },
-  nextContainer: { padding: 16, paddingBottom: 24 },
-  nextBtn: {
-    backgroundColor: PALETTE.primary,
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: "center",
-  },
-  nextText: {
-    color: "#fff",
-    fontWeight: "800",
-    fontSize: 16,
   },
 
   modalContent: {
@@ -806,15 +889,55 @@ const s = StyleSheet.create({
   },
 });
 
-// ===== Coachmark bubble styles =====
-const cm = StyleSheet.create({
-  wrap: { width: "100%", alignItems: "center" },
-  bubble: {
+// ===== Tutorial overlay styles (stacked; web + native) =====
+const tut = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  dimBody: {
+    flex: 1,
+    backgroundColor: DIM,
+    justifyContent: "flex-end",
+    // Keep Continue clear of the tab spotlight strip
+    paddingBottom: 8,
+  },
+  contentPad: {
+    paddingHorizontal: 16,
+  },
+  spacer: {
+    flexGrow: 1,
+    minHeight: 12,
+  },
+  cardWrap: {
+    alignSelf: "center",
+    width: "100%",
     backgroundColor: "#fff",
     borderRadius: 12,
-    padding: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
     borderWidth: 1,
     borderColor: "#E5E7EB",
+    // Keep card above controls; never absolute-positioned over Continue
+    marginBottom: 2,
+    ...Platform.select({
+      web: {
+        boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
+      },
+      default: {
+        elevation: 4,
+        shadowColor: "#000",
+        shadowOpacity: 0.15,
+        shadowRadius: 8,
+        shadowOffset: { width: 0, height: 4 },
+      },
+    }),
+  },
+  stepCount: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: PALETTE.blue,
+    marginBottom: 6,
+    letterSpacing: 0.3,
   },
   title: {
     fontSize: 16,
@@ -822,10 +945,22 @@ const cm = StyleSheet.create({
     color: PALETTE.textDark,
     marginBottom: 4,
   },
-  body: { fontSize: 14, color: PALETTE.subtext },
-  arrowWrap: { width: "100%", height: 0, position: "relative" },
+  body: {
+    fontSize: 14,
+    color: PALETTE.subtext,
+    lineHeight: 20,
+  },
+  // Full-bleed so leftPct lines up with equal-width tab slots below
+  arrowRow: {
+    height: 14,
+    width: "100%",
+    alignSelf: "stretch",
+    marginBottom: 10,
+    position: "relative",
+  },
   arrow: {
     position: "absolute",
+    top: 0,
     width: 0,
     height: 0,
     borderLeftWidth: 10,
@@ -834,6 +969,76 @@ const cm = StyleSheet.create({
     borderLeftColor: "transparent",
     borderRightColor: "transparent",
     borderTopColor: "#fff",
-    bottom: -10,
+  },
+  controls: {
+    width: "100%",
+    maxWidth: 420,
+    alignSelf: "center",
+    gap: 12,
+    marginBottom: 4,
+  },
+  secondaryRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  secondaryBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    minWidth: 64,
+    ...Platform.select({
+      web: { outlineStyle: "none" },
+      default: {},
+    }),
+  },
+  secondaryText: {
+    color: "#fff",
+    fontWeight: "700",
+    fontSize: 15,
+  },
+  secondaryTextDisabled: {
+    opacity: 0.35,
+  },
+  nextBtn: {
+    backgroundColor: PALETTE.primary,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: "center",
+    ...Platform.select({
+      web: { outlineStyle: "none" },
+      default: {},
+    }),
+  },
+  nextText: {
+    color: "#fff",
+    fontWeight: "800",
+    fontSize: 16,
+  },
+  tabStrip: {
+    flexDirection: "row",
+    width: "100%",
+    backgroundColor: DIM,
+  },
+  tabSlot: {
+    flex: 1,
+  },
+  tabSlotDim: {
+    backgroundColor: DIM,
+  },
+  tabSlotActive: {
+    backgroundColor: "transparent",
+    borderWidth: 2.5,
+    borderColor: PALETTE.gold,
+    borderRadius: 12,
+    marginHorizontal: 4,
+    marginTop: 4,
+    marginBottom: 4,
+    // Soft glow so the spotlight reads clearly on web
+    ...Platform.select({
+      web: {
+        boxShadow: `0 0 0 3px rgba(255,199,39,0.35)`,
+      },
+      default: {},
+    }),
   },
 });

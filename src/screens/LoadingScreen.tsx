@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Image, StyleSheet } from "react-native";
+import { Image, Platform, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { useAuth } from "../context/AuthContext";
@@ -12,19 +12,38 @@ const PALETTE = {
   bg: "#FFFFFF",
 };
 
+function wantsTutorialPreview(): boolean {
+  return (
+    typeof __DEV__ !== "undefined" &&
+    __DEV__ &&
+    Platform.OS === "web" &&
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("tutorialPreview") === "1"
+  );
+}
+
 export default function LoadingScreen() {
   const navigation = useNavigation<any>();
   const { me } = useAuth();
   const [splashDone, setSplashDone] = useState(false);
 
   useEffect(() => {
-    const timer = setTimeout(() => setSplashDone(true), SPLASH_MS);
+    // Skip splash delay for layout preview so screenshots are fast.
+    const delay = wantsTutorialPreview() ? 0 : SPLASH_MS;
+    const timer = setTimeout(() => setSplashDone(true), delay);
     return () => clearTimeout(timer);
   }, []);
 
   // Leave the splash once it has shown and the session check (/api/me) has answered.
   useEffect(() => {
-    if (!splashDone || me === null) return;
+    if (!splashDone) return;
+    // Dev web layout preview: jump straight to Tabs so Dashboard coach marks can show
+    // without needing a CORS-friendly new-user session on this port.
+    if (wantsTutorialPreview()) {
+      navigation.reset({ index: 0, routes: [{ name: "Tabs" }] });
+      return;
+    }
+    if (me === null) return;
     let cancelled = false;
     (async () => {
       const route = me.authenticated ? await resolveHomeRoute() : { name: "Home" };
