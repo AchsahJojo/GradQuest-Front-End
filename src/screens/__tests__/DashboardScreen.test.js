@@ -230,4 +230,42 @@ describe("DashboardScreen", () => {
     expect(getByText("Save")).toBeTruthy();
     expect(queryByText("Remove")).toBeNull();
   });
+
+  test("shows the tutorial for a brand-new user (tutorialSeen false)", async () => {
+    mockMe = { authenticated: true, userId: 42, tutorialSeen: false };
+    const { findByText, getByText } = renderDashboard();
+
+    expect(await findByText("Your home base for shortcuts and saved schools.")).toBeTruthy();
+    fireEvent.press(getByText("Continue"));
+    expect(getByText("Quick access to the schools you’re tracking.")).toBeTruthy();
+  });
+
+  test("hides the tutorial for a returning user (tutorialSeen true)", () => {
+    mockMe = { authenticated: true, userId: 42, tutorialSeen: true };
+    const { queryByText } = renderDashboard();
+    expect(
+      queryByText("Your home base for shortcuts and saved schools.")
+    ).toBeNull();
+  });
+
+  test("hides the tutorial when /api/me omits tutorial fields (old Back-End)", () => {
+    mockMe = { authenticated: true, userId: 42 };
+    const { queryByText } = renderDashboard();
+    expect(
+      queryByText("Your home base for shortcuts and saved schools.")
+    ).toBeNull();
+  });
+
+  test("navigates to Settings in tutorialMode after the last coach mark", async () => {
+    mockMe = { authenticated: true, tutorialSeen: false };
+    const { findByText, getByText } = renderDashboard();
+
+    expect(await findByText("Continue")).toBeTruthy();
+    fireEvent.press(getByText("Continue"));
+    fireEvent.press(getByText("Continue"));
+    fireEvent.press(getByText("Continue"));
+    fireEvent.press(getByText("Go to Settings"));
+
+    expect(mockNavigate).toHaveBeenCalledWith("Settings", { tutorialMode: true });
+  });
 });

@@ -14,7 +14,7 @@ import { useNavigation, useFocusEffect, useRoute } from "@react-navigation/nativ
 import { useAuth } from "../context/AuthContext";
 import { apiFetch } from "../lib/api";
 import { isDeliverableEmail, isSyntheticEmail, looksLikeEmail } from "../lib/email";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { markTutorialSeen, shouldShowTutorial } from "../lib/tutorial";
 
 const PALETTE = {
   blueDark: "#053F7C",
@@ -28,7 +28,6 @@ const PALETTE = {
 };
 
 type AnyObj = Record<string, unknown>;
-const TUTORIAL_KEY = "tutorial:completed";
 const EMAIL_SAVED_NOTE_DISMISS_MS = 10000;
 
 function first<T>(...args: T[]) {
@@ -129,12 +128,10 @@ export default function SettingsScreen() {
   );
 
   React.useEffect(() => {
-    (async () => {
-      const v = await AsyncStorage.getItem(TUTORIAL_KEY);
-      const done = v === "1";
-      setTutorialGate(fromTutorial && !done);
-    })();
-  }, [fromTutorial]);
+    // Gate only when arriving from the coach-mark flow AND the server still
+    // says this account has not finished onboarding.
+    setTutorialGate(fromTutorial && shouldShowTutorial(me));
+  }, [fromTutorial, me]);
 
   const onLogout = async () => {
     if (busy) return;
@@ -151,9 +148,12 @@ export default function SettingsScreen() {
   };
 
   const onAdjustPreferences = async () => {
-    try {
-      await AsyncStorage.setItem(TUTORIAL_KEY, "1");
-    } catch {}
+    const result = await markTutorialSeen();
+    if (result.me && typeof result.me === "object") {
+      setMe({ ...(me || {}), ...result.me, tutorialSeen: true });
+    } else {
+      setMe({ ...(me || {}), tutorialSeen: true });
+    }
     setTutorialGate(false);
     (navigation as any).navigate("ProfileIntake" as never);
   };

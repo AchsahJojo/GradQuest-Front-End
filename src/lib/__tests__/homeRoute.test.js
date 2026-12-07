@@ -13,9 +13,11 @@ describe("resolveHomeRoute", () => {
     expect(options).toMatchObject({ credentials: "include" });
   });
 
-  it("sends a user with saved preferences to the dashboard", async () => {
+  it("sends a user with saved preferences to the dashboard without forcing the tutorial", async () => {
     global.fetch.mockImplementation(respond(200));
-    expect(await resolveHomeRoute()).toMatchObject({ name: "Tabs", params: { screen: "Dashboard" } });
+    const route = await resolveHomeRoute();
+    expect(route).toEqual({ name: "Tabs", params: { screen: "Dashboard" } });
+    expect(route.params).not.toHaveProperty("params");
   });
 
   it("falls back to the dashboard when the check fails", async () => {
