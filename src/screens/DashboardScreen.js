@@ -40,6 +40,7 @@ const PALETTE = {
 };
 
 const TUTORIAL_KEY = "tutorial:completed";
+const SAVE_NOTE_DISMISS_MS = 10000;
 
 function CoachBubble({ title, body, arrowLeftPct }) {
   return (
@@ -69,6 +70,13 @@ export default function DashboardScreen() {
   const [saveNote, setSaveNote] = useState(null);
   const [unsaveTarget, setUnsaveTarget] = useState(null); // { id, name }
   const [unsaveBusy, setUnsaveBusy] = useState(false);
+
+  // Auto-dismiss save confirmation so it can be read but does not linger.
+  useEffect(() => {
+    if (!saveNote) return undefined;
+    const timer = setTimeout(() => setSaveNote(null), SAVE_NOTE_DISMISS_MS);
+    return () => clearTimeout(timer);
+  }, [saveNote]);
 
   // Reminders deleted on the Reminders tab unsave their school too.
   useFocusEffect(

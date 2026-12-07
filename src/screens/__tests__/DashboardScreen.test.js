@@ -1,5 +1,5 @@
 import React from "react";
-import { render, fireEvent, waitFor } from "@testing-library/react-native";
+import { act, render, fireEvent, waitFor } from "@testing-library/react-native";
 import DashboardScreen from "../DashboardScreen";
 import { SavedAppsProvider } from "../../context/SavedAppsContext";
 
@@ -176,6 +176,31 @@ describe("DashboardScreen", () => {
       )
     ).toBeTruthy();
     expect(getByText("Open Settings")).toBeTruthy();
+  });
+
+  test("save confirmation disappears after about 10 seconds", async () => {
+    jest.useFakeTimers();
+    mockMe = { authenticated: true, email: "tester@dev.local" };
+    mockRouteParams = { topSchools: [{ id: 3, name: "Georgia Tech" }] };
+    global.fetch.mockImplementation(() => okJson({}));
+    const { getByText, findByText, queryByText } = renderDashboard();
+
+    fireEvent.press(getByText("Save"));
+    const note =
+      "Saved. We’ll email a deadline reminder about 2 weeks before.";
+    expect(await findByText(note)).toBeTruthy();
+
+    act(() => {
+      jest.advanceTimersByTime(9999);
+    });
+    expect(queryByText(note)).toBeTruthy();
+
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(queryByText(note)).toBeNull();
+
+    jest.useRealTimers();
   });
 
   test("schools already saved on the backend show Remove", async () => {
