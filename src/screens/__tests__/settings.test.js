@@ -98,9 +98,71 @@ describe("SettingsScreen", () => {
   });
 
   it("navigates to ProfileIntake from Adjust Preferences", async () => {
-    mockMe = { authenticated: true, name: "Test User", email: "a@b.co" };
+    mockMe = { authenticated: true, name: "Test User", email: "a@b.co", tutorialSeen: true };
+    global.fetch.mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ authenticated: true, tutorialSeen: true }),
+      })
+    );
     const { getByText } = render(<SettingsScreen />);
     fireEvent.press(getByText("Adjust Preferences"));
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("ProfileIntake"));
+  });
+
+  it("shows the finish-setup gate only for new users arriving from the tutorial", async () => {
+    mockMe = {
+      authenticated: true,
+      name: "New User",
+      email: "a@b.co",
+      tutorialSeen: false,
+    };
+    mockRouteParams = { tutorialMode: true };
+    const { findByText } = render(<SettingsScreen />);
+    expect(await findByText("Finish setup")).toBeTruthy();
+    expect(
+      await findByText(/Press.*Adjust Preferences.*to complete setup/)
+    ).toBeTruthy();
+  });
+
+  it("does not show the finish-setup gate for returning users", () => {
+    mockMe = {
+      authenticated: true,
+      name: "Returning",
+      email: "a@b.co",
+      tutorialSeen: true,
+    };
+    mockRouteParams = { tutorialMode: true };
+    const { queryByText } = render(<SettingsScreen />);
+    expect(queryByText("Finish setup")).toBeNull();
+  });
+
+  it("PATCHes tutorialSeen when finishing the tutorial via Adjust Preferences", async () => {
+    mockMe = {
+      authenticated: true,
+      name: "New User",
+      email: "a@b.co",
+      tutorialSeen: false,
+    };
+    mockRouteParams = { tutorialMode: true };
+    global.fetch.mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve({ authenticated: true, tutorialSeen: true, userId: 3 }),
+      })
+    );
+    const { getAllByText } = render(<SettingsScreen />);
+    fireEvent.press(getAllByText("Adjust Preferences")[0]);
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("ProfileIntake"));
+    const patch = global.fetch.mock.calls.find(([, o]) => o?.method === "PATCH");
+    expect(patch[0]).toMatch(/\/api\/me$/);
+    expect(JSON.parse(patch[1].body)).toEqual({ tutorialSeen: true });
+    expect(mockSetMe).toHaveBeenCalledWith(
+      expect.objectContaining({ tutorialSeen: true })
+    );
   });
 });

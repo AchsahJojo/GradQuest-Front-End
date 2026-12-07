@@ -13,12 +13,9 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { WebView } from "react-native-webview";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import API from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { resolveHomeRoute } from "../lib/homeRoute";
-
-const TUTORIAL_KEY = "tutorial:completed";
 
 const PALETTE = {
   white: "#FFFFFF",
@@ -146,13 +143,8 @@ export default function OAuthScreen() {
   }, [isAuthed, showWeb, goToDashboardTabs]);
 
   const onContinue = React.useCallback(async () => {
-    try {
-      await AsyncStorage.removeItem(TUTORIAL_KEY);
-    } catch (e) {
-      // ignore
-    }
-
-    // Keep the project's intended navigation path
+    // Tutorial gating comes from GET /api/me (tutorialSeen / justCreated),
+    // not from clearing browser storage on continue.
     goToDashboardTabs();
   }, [goToDashboardTabs]);
 

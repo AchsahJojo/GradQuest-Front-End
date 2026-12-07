@@ -20,8 +20,8 @@ import { useSavedApps } from "../context/SavedAppsContext";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import { useAuth } from "../context/AuthContext";
 import { apiFetch } from "../lib/api";
+import { shouldShowTutorial } from "../lib/tutorial";
 import UnsaveConfirmModal from "../components/UnsaveConfirmModal";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const PALETTE = {
   blueDark: "#053F7C",
@@ -38,8 +38,6 @@ const PALETTE = {
   cardBorder: "#DCE8F2",
   danger: "#B00020",
 };
-
-const TUTORIAL_KEY = "tutorial:completed";
 
 function CoachBubble({ title, body, arrowLeftPct }) {
   return (
@@ -177,26 +175,15 @@ export default function DashboardScreen() {
   const openUrl = (url) =>
     url && Linking.openURL(url).catch(() => {});
 
-  // ===== Tutorial gating =====
-
-  const [tutorialDone, setTutorialDone] = useState(false);
-  const [showTutorial, setShowTutorial] = useState(
-    route?.params?.showTutorial === true
-  );
+  // ===== Tutorial gating (server-truth via /api/me) =====
+  // Show only for brand-new users (tutorialSeen === false or justCreated).
+  // Absent fields → hide (tolerant of Back-End without the contract yet).
+  const [showTutorial, setShowTutorial] = useState(false);
   const [step, setStep] = useState(0);
 
   useEffect(() => {
-    (async () => {
-      try {
-        const v = await AsyncStorage.getItem(TUTORIAL_KEY);
-        const completed = v === "1";
-        setTutorialDone(completed);
-        if (completed) setShowTutorial(false);
-      } catch {
-        // ignore
-      }
-    })();
-  }, []);
+    setShowTutorial(shouldShowTutorial(me));
+  }, [me]);
 
   // Positions correspond to approximate centers for 4 tabs
   const bubbles = useMemo(
@@ -532,7 +519,7 @@ export default function DashboardScreen() {
 
       {/* Tutorial overlay */}
       <Modal
-        visible={showTutorial && !tutorialDone}
+        visible={showTutorial}
         transparent
         animationType="fade"
       >
