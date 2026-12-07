@@ -16,8 +16,10 @@ jest.mock("@react-navigation/native", () => {
   };
 });
 
+const mockSetMe = jest.fn();
+
 jest.mock("../../context/AuthContext", () => ({
-  useAuth: () => ({ me: mockMe }),
+  useAuth: () => ({ me: mockMe, setMe: mockSetMe }),
 }));
 
 const okJson = (body) =>
@@ -36,6 +38,8 @@ describe("DashboardScreen", () => {
   beforeEach(() => {
     mockRouteParams = {};
     mockMe = { authenticated: true };
+    mockSetMe.mockClear();
+    mockNavigate.mockClear();
     global.fetch.mockClear();
   });
 
@@ -236,8 +240,12 @@ describe("DashboardScreen", () => {
     const { findByText, getByText } = renderDashboard();
 
     expect(await findByText("Your home base for shortcuts and saved schools.")).toBeTruthy();
+    expect(getByText("1 of 4")).toBeTruthy();
+    expect(getByText("Back")).toBeTruthy();
+    expect(getByText("Skip")).toBeTruthy();
     fireEvent.press(getByText("Continue"));
     expect(getByText("Quick access to the schools you’re tracking.")).toBeTruthy();
+    expect(getByText("2 of 4")).toBeTruthy();
   });
 
   test("hides the tutorial for a returning user (tutorialSeen true)", () => {
@@ -267,5 +275,43 @@ describe("DashboardScreen", () => {
     fireEvent.press(getByText("Go to Settings"));
 
     expect(mockNavigate).toHaveBeenCalledWith("Settings", { tutorialMode: true });
+  });
+
+  test("Back returns to the previous coach mark", async () => {
+    mockMe = { authenticated: true, tutorialSeen: false };
+    const { findByText, getByText } = renderDashboard();
+
+    expect(await findByText("Continue")).toBeTruthy();
+    fireEvent.press(getByText("Continue"));
+    expect(getByText("2 of 4")).toBeTruthy();
+    fireEvent.press(getByText("Back"));
+    expect(getByText("1 of 4")).toBeTruthy();
+    expect(getByText("Your home base for shortcuts and saved schools.")).toBeTruthy();
+  });
+
+  test("Skip dismisses the tutorial and marks it seen", async () => {
+    mockMe = { authenticated: true, tutorialSeen: false };
+    global.fetch.mockImplementation((url) => {
+      if (String(url).includes("/api/me")) {
+        return okJson({ authenticated: true, tutorialSeen: true, userId: 42 });
+      }
+      return okJson({ matches: [] });
+    });
+    const { findByText, getByText, queryByText } = renderDashboard();
+
+    expect(await findByText("Skip")).toBeTruthy();
+    fireEvent.press(getByText("Skip"));
+
+    await waitFor(() => {
+      expect(
+        queryByText("Your home base for shortcuts and saved schools.")
+      ).toBeNull();
+    });
+    expect(mockSetMe).toHaveBeenCalledWith(
+      expect.objectContaining({ tutorialSeen: true })
+    );
+    expect(mockNavigate).not.toHaveBeenCalledWith("Settings", {
+      tutorialMode: true,
+    });
   });
 });
