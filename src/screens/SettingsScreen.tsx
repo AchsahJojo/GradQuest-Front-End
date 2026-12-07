@@ -28,6 +28,7 @@ const PALETTE = {
 };
 
 type AnyObj = Record<string, unknown>;
+const EMAIL_SAVED_NOTE_DISMISS_MS = 10000;
 
 function first<T>(...args: T[]) {
   for (const a of args) if (a !== undefined && a !== null && a !== "") return a as T;
@@ -98,6 +99,13 @@ export default function SettingsScreen() {
   const [emailBusy, setEmailBusy] = React.useState(false);
   const [emailError, setEmailError] = React.useState<string | null>(null);
   const [emailSavedNote, setEmailSavedNote] = React.useState<string | null>(null);
+
+  // Auto-dismiss email-saved confirmation so it can be read but does not linger.
+  React.useEffect(() => {
+    if (!emailSavedNote) return undefined;
+    const timer = setTimeout(() => setEmailSavedNote(null), EMAIL_SAVED_NOTE_DISMISS_MS);
+    return () => clearTimeout(timer);
+  }, [emailSavedNote]);
 
   React.useEffect(() => {
     if (needsRealEmail || promptEmail) {

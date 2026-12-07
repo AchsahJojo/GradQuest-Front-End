@@ -8,7 +8,6 @@ import {
   ActivityIndicator,
   Image,
   Platform,
-  Linking,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
@@ -58,23 +57,11 @@ export default function OAuthScreen() {
   // Track which provider the user chose ("github" | "discord" | null)
   const [currentProvider, setCurrentProvider] = React.useState(null);
 
-  // For web polling after redirect
-  const webPollRef = React.useRef(null);
-
   // Prevent double-navigation loops
   const didRedirectRef = React.useRef(false);
 
   // Load /api/me into the shared auth state (WEB only is reliable for cookies)
   const loadMe = refresh;
-
-  React.useEffect(() => {
-    return () => {
-      if (webPollRef.current) {
-        clearInterval(webPollRef.current);
-        webPollRef.current = null;
-      }
-    };
-  }, []);
 
   // Discover which OAuth providers the API actually registered (no secrets).
   React.useEffect(() => {
@@ -171,39 +158,16 @@ export default function OAuthScreen() {
         console.warn("OAuthScreen: LOGOUT before login failed (ignored)", e);
       }
 
-      // WEB: open OAuth in a new tab & start polling /api/me
+      // WEB: navigate in the same tab so OAuth returns here (not a new tab).
+      // Backend success redirect (see GradQuest-Back-End PR #25) sends the browser
+      // back to the frontend; LoadingScreen + AuthContext then pick up the session.
       if (Platform.OS === "web") {
-        if (webPollRef.current) {
-          clearInterval(webPollRef.current);
-          webPollRef.current = null;
-        }
-
         setLoading(true);
-        Linking.openURL(base);
-
-        let attempts = 0;
-        const maxAttempts = 15; // ~30s
-
-        webPollRef.current = setInterval(async () => {
-          attempts += 1;
-          const data = await loadMe();
-
-          if (looksAuthenticated(data)) {
-            clearInterval(webPollRef.current);
-            webPollRef.current = null;
-            setLoading(false);
-            setShowWeb(false);
-            // ✅ the useEffect above will auto-redirect to Tabs/Dashboard
-            return;
-          }
-
-          if (attempts >= maxAttempts) {
-            clearInterval(webPollRef.current);
-            webPollRef.current = null;
-            setLoading(false);
-          }
-        }, 2000);
-
+        if (typeof window !== "undefined" && window.location?.assign) {
+          window.location.assign(base);
+        } else if (typeof window !== "undefined") {
+          window.location.href = base;
+        }
         return;
       }
 
@@ -212,7 +176,7 @@ export default function OAuthScreen() {
       setShowWeb(true);
       setWebKey((k) => k + 1);
     },
-    [loadMe, setMe]
+    [setMe]
   );
 
   const startDevLogin = React.useCallback(async () => {
@@ -267,9 +231,9 @@ export default function OAuthScreen() {
         {/* If NOT authenticated and not inside WebView, show provider buttons */}
         {!isAuthed && !showWeb && (
           <View style={styles.card}>
-            <Text style={styles.title}>Welcome back</Text>
+            <Text style={styles.title}>Welcome to GradQuest</Text>
             <Text style={styles.sub}>
-              Choose a provider to continue to your dashboard.
+              Sign in with GitHub to get started or pick up where you left off.
             </Text>
 
             <View style={{ height: 18 }} />

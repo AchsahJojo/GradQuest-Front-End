@@ -41,6 +41,8 @@ const PALETTE = {
   danger: "#B00020",
 };
 
+const SAVE_NOTE_DISMISS_MS = 10000;
+
 /** Matches RootNavigator tabBarStyle.height so the spotlight aligns with tabs. */
 const TAB_BAR_HEIGHT = 64;
 const DIM = "rgba(0,0,0,0.55)";
@@ -164,6 +166,13 @@ export default function DashboardScreen() {
   const [saveNote, setSaveNote] = useState(null);
   const [unsaveTarget, setUnsaveTarget] = useState(null); // { id, name }
   const [unsaveBusy, setUnsaveBusy] = useState(false);
+
+  // Auto-dismiss save confirmation so it can be read but does not linger.
+  useEffect(() => {
+    if (!saveNote) return undefined;
+    const timer = setTimeout(() => setSaveNote(null), SAVE_NOTE_DISMISS_MS);
+    return () => clearTimeout(timer);
+  }, [saveNote]);
 
   // Reminders deleted on the Reminders tab unsave their school too.
   useFocusEffect(

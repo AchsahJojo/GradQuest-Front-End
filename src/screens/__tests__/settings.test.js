@@ -1,5 +1,5 @@
 import React from "react";
-import { render, fireEvent, waitFor } from "@testing-library/react-native";
+import { act, render, fireEvent, waitFor } from "@testing-library/react-native";
 import SettingsScreen from "../SettingsScreen";
 
 const mockNavigate = jest.fn();
@@ -95,6 +95,47 @@ describe("SettingsScreen", () => {
     const patch = global.fetch.mock.calls.find(([, o]) => o?.method === "PATCH");
     expect(patch[0]).toMatch(/\/api\/me$/);
     expect(JSON.parse(patch[1].body)).toEqual({ email: "you@example.com" });
+  });
+
+  it("email-saved confirmation disappears after about 10 seconds", async () => {
+    jest.useFakeTimers();
+    mockMe = {
+      authenticated: true,
+      name: "GitHub User",
+      email: "login@github.noreply",
+    };
+    global.fetch.mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve({
+            authenticated: true,
+            email: "you@example.com",
+            emailDeliverable: true,
+          }),
+      })
+    );
+    const { getByLabelText, findByText, queryByText } = render(
+      <SettingsScreen />
+    );
+    fireEvent.changeText(getByLabelText("Email address"), "you@example.com");
+    fireEvent.press(getByLabelText("Save email"));
+
+    const note = "Email saved. Deadline reminders can go to this address.";
+    expect(await findByText(note)).toBeTruthy();
+
+    act(() => {
+      jest.advanceTimersByTime(9999);
+    });
+    expect(queryByText(note)).toBeTruthy();
+
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(queryByText(note)).toBeNull();
+
+    jest.useRealTimers();
   });
 
   it("navigates to ProfileIntake from Adjust Preferences", async () => {
