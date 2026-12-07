@@ -58,6 +58,29 @@ async function failureMessage(res, fallback) {
   return fallback;
 }
 
+function formatUploadedAt(value) {
+  if (typeof value !== "string" || !value.trim()) return "";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function applyResumeMeta(body, fallbackName = "") {
+  const name =
+    typeof body?.filename === "string" && body.filename.trim()
+      ? body.filename.trim()
+      : fallbackName;
+  const uploaded =
+    typeof body?.uploadedAt === "string" && body.uploadedAt.trim()
+      ? body.uploadedAt.trim()
+      : "";
+  return { name, uploaded };
+}
+
 export default function StatementScreen() {
   const navigation = useNavigation();
   const route = useRoute();
@@ -70,6 +93,7 @@ export default function StatementScreen() {
   const [pastedPrompt, setPastedPrompt] = useState("");
   const [resumeText, setResumeText] = useState("");
   const [fileName, setFileName] = useState("");
+  const [uploadedAt, setUploadedAt] = useState("");
   const [draft, setDraft] = useState("");
   const [report, setReport] = useState(null);
   const [removedIds, setRemovedIds] = useState([]);
@@ -147,6 +171,36 @@ export default function StatementScreen() {
     };
   }, [schoolId]);
 
+  useEffect(() => {
+    let cancelled = false;
+    async function loadResume() {
+      setFileName("");
+      setUploadedAt("");
+      try {
+        const res = await apiFetch("/api/sop/resume");
+        if (cancelled) return;
+        if (res.status === 404 || !res.ok) return;
+        let body = {};
+        try {
+          body = await res.json();
+        } catch {
+          body = {};
+        }
+        const meta = applyResumeMeta(body);
+        if (meta.name) {
+          setFileName(meta.name);
+          setUploadedAt(meta.uploaded);
+        }
+      } catch {
+        // Missing or unreachable résumé metadata is fine; upload still works.
+      }
+    }
+    loadResume();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const noStatement = status?.sopRequired === false;
   const unverified = status && status.sopRequired == null;
   const canRetry =
@@ -184,7 +238,16 @@ export default function StatementScreen() {
       setActionError("That resume could not be stored. Paste the text instead.");
       return;
     }
-    setFileName(asset.name || "Resume uploaded");
+    let body = {};
+    try {
+      body = await res.json();
+    } catch {
+      body = {};
+    }
+    const meta = applyResumeMeta(body, asset.name || "Resume uploaded");
+    setFileName(meta.name || asset.name || "Resume uploaded");
+    setUploadedAt(meta.uploaded);
+    setDeletedNote("");
   }
 
   async function onDeleteResume() {
@@ -206,6 +269,7 @@ export default function StatementScreen() {
       }
       setResumeText("");
       setFileName("");
+      setUploadedAt("");
       setReport(null);
       setDraft("");
       setDraftPersisted(false);
@@ -280,6 +344,16 @@ export default function StatementScreen() {
       setActionError("The resume text could not be stored.");
       return false;
     }
+    let body = {};
+    try {
+      body = await resumeRes.json();
+    } catch {
+      body = {};
+    }
+    const meta = applyResumeMeta(body, "resume.txt");
+    setFileName(meta.name || "resume.txt");
+    setUploadedAt(meta.uploaded);
+    setDeletedNote("");
     return true;
   }
 
@@ -430,8 +504,22 @@ export default function StatementScreen() {
             </Text>
           )}
 
-          <Pressable style={s.secondary} onPress={uploadFile} accessibilityLabel="Upload resume">
-            <Text style={s.secondaryText}>{fileName || "Upload resume"}</Text>
+          {fileName ? (
+            <View accessibilityLabel="Stored résumé">
+              <Text style={s.label}>Stored résumé</Text>
+              <Text style={s.note}>{fileName}</Text>
+              {formatUploadedAt(uploadedAt) ? (
+                <Text style={s.note}>{`Uploaded ${formatUploadedAt(uploadedAt)}`}</Text>
+              ) : null}
+            </View>
+          ) : null}
+
+          <Pressable
+            style={s.secondary}
+            onPress={uploadFile}
+            accessibilityLabel={fileName ? "Replace resume" : "Upload resume"}
+          >
+            <Text style={s.secondaryText}>{fileName ? "Replace resume" : "Upload resume"}</Text>
           </Pressable>
 
           <Text style={s.label}>Or paste resume text</Text>

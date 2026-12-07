@@ -162,7 +162,9 @@ describe("StatementScreen", () => {
       ),
     ).toBeTruthy();
     await waitFor(() => {
-      const resumeCall = global.fetch.mock.calls.find(([url]) => String(url).endsWith("/api/sop/resume"));
+      const resumeCall = global.fetch.mock.calls.find(
+        ([url, options]) => String(url).endsWith("/api/sop/resume") && options?.method === "POST",
+      );
       expect(JSON.parse(resumeCall[1].body)).toEqual({
         schoolId: 6,
         text: "I studied distributed systems in a lab.",
@@ -373,6 +375,35 @@ describe("StatementScreen", () => {
     expect(await findByLabelText("Delete my résumé")).toBeTruthy();
   });
 
+  test("loads a stored résumé on mount with filename, date, and replace affordance", async () => {
+    global.fetch.mockImplementation((url, options) => {
+      const href = String(url);
+      if (href.endsWith("/api/sop/programs")) {
+        return jsonResponse({ sopRequired: true, pageStatus: "ok", message: "Read the public program page." });
+      }
+      if (href.endsWith("/api/sop/resume") && (!options || !options.method || options.method === "GET")) {
+        return jsonResponse({
+          stored: true,
+          filename: "Achsah_resume.pdf",
+          source: "file",
+          uploadedAt: "2026-12-06T21:00:00",
+        });
+      }
+      return jsonResponse({}, false);
+    });
+
+    const { findByText, findByLabelText } = render(<StatementScreen />);
+    expect(await findByLabelText("Stored résumé")).toBeTruthy();
+    expect(await findByText("Achsah_resume.pdf")).toBeTruthy();
+    expect(await findByText(`Uploaded ${new Date("2026-12-06T21:00:00").toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    })}`)).toBeTruthy();
+    expect(await findByLabelText("Replace resume")).toBeTruthy();
+    expect(await findByLabelText("Delete my résumé")).toBeTruthy();
+  });
+
   test("Delete my résumé asks for confirmation before DELETE /api/sop/resume", async () => {
     global.fetch.mockImplementation((url, options) => {
       const href = String(url);
@@ -382,10 +413,19 @@ describe("StatementScreen", () => {
       if (href.endsWith("/api/sop/resume") && options?.method === "DELETE") {
         return jsonResponse({ deleted: true });
       }
+      if (href.endsWith("/api/sop/resume") && (!options || !options.method || options.method === "GET")) {
+        return jsonResponse({
+          stored: true,
+          filename: "Achsah_resume.pdf",
+          source: "file",
+          uploadedAt: "2026-12-06T21:00:00",
+        });
+      }
       return jsonResponse({}, false);
     });
 
-    const { findByText, findByLabelText, queryByLabelText } = render(<StatementScreen />);
+    const { findByText, findByLabelText, queryByLabelText, queryByText } = render(<StatementScreen />);
+    expect(await findByText("Achsah_resume.pdf")).toBeTruthy();
     fireEvent.press(await findByLabelText("Delete my résumé"));
     expect(await findByText("Delete the stored résumé? This removes it from GradQuest.")).toBeTruthy();
     expect(global.fetch.mock.calls.some(([, options]) => options?.method === "DELETE")).toBe(false);
@@ -401,6 +441,8 @@ describe("StatementScreen", () => {
       expect(deleteCall[0]).toContain("/api/sop/resume");
     });
     expect(await findByText("Stored résumé deleted.")).toBeTruthy();
+    expect(queryByText("Achsah_resume.pdf")).toBeNull();
+    expect(await findByLabelText("Upload resume")).toBeTruthy();
   });
 
   test("loads a saved draft on mount and shows the saved-draft affordance", async () => {
