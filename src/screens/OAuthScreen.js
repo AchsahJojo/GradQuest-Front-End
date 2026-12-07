@@ -49,10 +49,14 @@ export default function OAuthScreen() {
 
   const { me, setMe, refresh } = useAuth();
   const [loading, setLoading] = React.useState(false);
+  const [loginError, setLoginError] = React.useState(null);
 
   const [showWeb, setShowWeb] = React.useState(false);
   const [loginUrl, setLoginUrl] = React.useState(null);
   const [webKey, setWebKey] = React.useState(0);
+
+  // Providers registered on the API (GitHub always expected in prod; Discord optional)
+  const [providers, setProviders] = React.useState(["github", "discord"]);
 
   // Track which provider the user chose ("github" | "discord" | null)
   const [currentProvider, setCurrentProvider] = React.useState(null);
@@ -73,6 +77,42 @@ export default function OAuthScreen() {
         webPollRef.current = null;
       }
     };
+  }, []);
+
+  // Discover which OAuth providers the API actually registered (no secrets).
+  React.useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(API.AUTH_PROVIDERS, { credentials: "include" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = Array.isArray(data?.providers)
+          ? data.providers.map((p) => String(p).toLowerCase())
+          : null;
+        if (!cancelled && list && list.length > 0) {
+          setProviders(list);
+        }
+      } catch (e) {
+        // Keep default buttons if the probe fails (offline / older API).
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Surface ?login=failed from the backend OAuth failure redirect (web).
+  React.useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    try {
+      const params = new URLSearchParams(window.location.search || "");
+      if (params.get("login") === "failed") {
+        setLoginError("Sign-in failed. Try again, or use another provider.");
+      }
+    } catch (e) {
+      // ignore
+    }
   }, []);
 
   const isAuthed = looksAuthenticated(me);
@@ -242,25 +282,36 @@ export default function OAuthScreen() {
 
             <View style={{ height: 18 }} />
 
-            <Pressable
-              onPress={() => startLogin("github")}
-              style={[styles.providerBtn, { backgroundColor: PALETTE.githubBg }]}
-            >
-              <Text style={[styles.providerText, { color: "#111" }]}>
-                GitHub
-              </Text>
-            </Pressable>
+            {providers.includes("github") && (
+              <Pressable
+                onPress={() => {
+                  setLoginError(null);
+                  startLogin("github");
+                }}
+                style={[styles.providerBtn, { backgroundColor: PALETTE.githubBg }]}
+              >
+                <Text style={[styles.providerText, { color: "#111" }]}>
+                  GitHub
+                </Text>
+              </Pressable>
+            )}
 
-            <View style={{ height: 12 }} />
-
-            <Pressable
-              onPress={() => startLogin("discord")}
-              style={[styles.providerBtn, { backgroundColor: PALETTE.discordBg }]}
-            >
-              <Text style={[styles.providerText, { color: "#fff" }]}>
-                Discord
-              </Text>
-            </Pressable>
+            {providers.includes("discord") && (
+              <>
+                <View style={{ height: 12 }} />
+                <Pressable
+                  onPress={() => {
+                    setLoginError(null);
+                    startLogin("discord");
+                  }}
+                  style={[styles.providerBtn, { backgroundColor: PALETTE.discordBg }]}
+                >
+                  <Text style={[styles.providerText, { color: "#fff" }]}>
+                    Discord
+                  </Text>
+                </Pressable>
+              </>
+            )}
 
             {API.DEV_LOGIN_ENABLED && (
               <>
@@ -277,6 +328,10 @@ export default function OAuthScreen() {
             )}
 
             <View style={{ height: 16 }} />
+
+            {loginError ? (
+              <Text style={styles.errorText}>{loginError}</Text>
+            ) : null}
 
             {loading && (
               <View style={styles.loadingRow}>
@@ -461,6 +516,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: PALETTE.grayText,
     marginLeft: 10,
+  },
+  errorText: {
+    fontSize: 14,
+    color: "#B00020",
+    marginBottom: 8,
+    lineHeight: 20,
   },
   avatar: {
     width: 84,
