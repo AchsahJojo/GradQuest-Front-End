@@ -5,9 +5,10 @@ import OAuthScreen from "../OAuthScreen";
 import { AuthProvider, useAuth } from "../../context/AuthContext";
 
 const mockReset = jest.fn();
+const mockNavigate = jest.fn();
 
 jest.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({ reset: mockReset, navigate: jest.fn() }),
+  useNavigation: () => ({ reset: mockReset, navigate: mockNavigate }),
 }));
 
 jest.mock("react-native-webview", () => ({ WebView: () => null }));
@@ -25,6 +26,8 @@ jest.mock("../../lib/api", () => ({
     LOGIN_DISCORD: "http://api.test/oauth2/authorization/discord",
     OAUTH_FINAL: "http://api.test/oauth2/final",
     AUTH_PROVIDERS: "http://api.test/api/auth/providers",
+    AUTH_SIGNUP: "http://api.test/api/auth/signup",
+    AUTH_LOGIN: "http://api.test/api/auth/login",
   },
 }));
 
@@ -39,6 +42,7 @@ describe("OAuthScreen", () => {
 
   beforeEach(() => {
     mockReset.mockClear();
+    mockNavigate.mockClear();
     global.fetch.mockReset();
     Platform.OS = originalPlatformOS;
   });
@@ -133,5 +137,58 @@ describe("OAuthScreen", () => {
   it("sends a new user without saved preferences to intake", async () => {
     mockBackend({ preferencesStatus: 404 });
     expect(await devLogin()).toBe("ProfileIntake");
+  });
+
+  it("shows Sign up with the GitHub-less hint and navigates to SignUp", async () => {
+    mockBackend({ preferencesStatus: 200 });
+    const { findByText } = renderScreen();
+    expect(await findByText("Don't have GitHub? Just sign up with us!")).toBeTruthy();
+    fireEvent.press(await findByText("Sign up"));
+    expect(mockNavigate).toHaveBeenCalledWith("SignUp");
+  });
+
+  it("signs in with email and password", async () => {
+    mockBackend({ preferencesStatus: 200 });
+    global.fetch.mockImplementation((url, options = {}) => {
+      if (String(url).includes("/api/auth/providers")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ providers: ["github"] }),
+        });
+      }
+      if (String(url).includes("/api/auth/login")) {
+        expect(options.method).toBe("POST");
+        expect(options.credentials).toBe("include");
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              authenticated: true,
+              userId: 9,
+              email: "user@example.com",
+              name: "User",
+              tutorialSeen: true,
+            }),
+        });
+      }
+      if (String(url).includes("/api/preferences")) {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ authenticated: false }),
+      });
+    });
+
+    const { findByText, getByPlaceholderText } = renderScreen();
+    fireEvent.changeText(getByPlaceholderText("Email"), "user@example.com");
+    fireEvent.changeText(getByPlaceholderText("Password"), "password1");
+    fireEvent.press(await findByText("Sign in with email"));
+
+    await waitFor(() => expect(mockReset).toHaveBeenCalled());
+    expect(sharedMe).toMatchObject({ authenticated: true, userId: 9 });
   });
 });

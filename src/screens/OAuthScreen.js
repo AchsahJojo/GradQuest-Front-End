@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   Image,
   Platform,
+  TextInput,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
@@ -15,6 +16,13 @@ import { WebView } from "react-native-webview";
 import API from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { resolveHomeRoute } from "../lib/homeRoute";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function readError(data, fallback) {
+  if (!data || typeof data !== "object") return fallback;
+  return data.error || data.message || data.detail || fallback;
+}
 
 const PALETTE = {
   white: "#FFFFFF",
@@ -46,6 +54,9 @@ export default function OAuthScreen() {
   const { me, setMe, refresh } = useAuth();
   const [loading, setLoading] = React.useState(false);
   const [loginError, setLoginError] = React.useState(null);
+  const [email, setEmail] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [emailLoading, setEmailLoading] = React.useState(false);
 
   const [showWeb, setShowWeb] = React.useState(false);
   const [loginUrl, setLoginUrl] = React.useState(null);
@@ -110,6 +121,8 @@ export default function OAuthScreen() {
       ? "Discord"
       : currentProvider === "dev"
       ? "a dev test account"
+      : currentProvider === "local"
+      ? "email"
       : "your account";
 
   // New users go to intake, returning users to Tabs -> Dashboard
@@ -200,6 +213,38 @@ export default function OAuthScreen() {
     }
   }, [loadMe]);
 
+  const onEmailLogin = React.useCallback(async () => {
+    setLoginError(null);
+    if (!email.trim() || !EMAIL_RE.test(email.trim()) || !password) {
+      setLoginError("Enter your email and password.");
+      return;
+    }
+    setEmailLoading(true);
+    didRedirectRef.current = false;
+    try {
+      const res = await fetch(API.AUTH_LOGIN, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setLoginError(readError(data, "Invalid email or password"));
+        return;
+      }
+      setMe(data);
+      setCurrentProvider("local");
+    } catch (e) {
+      setLoginError("Could not reach the server. Try again.");
+    } finally {
+      setEmailLoading(false);
+    }
+  }, [email, password, setMe]);
+
   // Native WebView navigation handler
   const onWebNav = React.useCallback((navState) => {
     const url = navState?.url || "";
@@ -282,6 +327,70 @@ export default function OAuthScreen() {
                 </Pressable>
               </>
             )}
+
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>or email</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
+            <TextInput
+              style={styles.input}
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              autoComplete="email"
+              placeholder="Email"
+              placeholderTextColor="#9CA3AF"
+              editable={!emailLoading && !loading}
+            />
+            <View style={{ height: 10 }} />
+            <TextInput
+              style={styles.input}
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              autoCapitalize="none"
+              autoComplete="password"
+              placeholder="Password"
+              placeholderTextColor="#9CA3AF"
+              editable={!emailLoading && !loading}
+            />
+            <View style={{ height: 12 }} />
+            <Pressable
+              onPress={onEmailLogin}
+              disabled={emailLoading || loading}
+              style={[styles.providerBtn, styles.emailBtn, (emailLoading || loading) && { opacity: 0.7 }]}
+            >
+              {emailLoading ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={[styles.providerText, { color: "#fff" }]}>
+                  Sign in with email
+                </Text>
+              )}
+            </Pressable>
+
+            <View style={{ height: 16 }} />
+
+            <Pressable
+              onPress={() => {
+                setLoginError(null);
+                navigation.navigate("SignUp");
+              }}
+              style={[styles.providerBtn, styles.signupBtn]}
+              accessibilityRole="button"
+              accessibilityLabel="Sign up"
+            >
+              <Text style={[styles.providerText, { color: PALETTE.blueDark }]}>
+                Sign up
+              </Text>
+            </Pressable>
+            <Text style={styles.hintText}>
+              Don't have GitHub? Just sign up with us!
+            </Text>
 
             <View style={{ height: 16 }} />
 
@@ -461,6 +570,48 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderStyle: "dashed",
     borderColor: PALETTE.blue,
+  },
+  dividerRow: {
+    marginTop: 18,
+    marginBottom: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: "#E5E7EB",
+  },
+  dividerText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: PALETTE.grayText,
+  },
+  input: {
+    height: 46,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    color: "#0B1220",
+    backgroundColor: "#fff",
+  },
+  emailBtn: {
+    backgroundColor: PALETTE.blue,
+  },
+  signupBtn: {
+    backgroundColor: PALETTE.blueSoft,
+    borderWidth: 1,
+    borderColor: PALETTE.blue,
+  },
+  hintText: {
+    marginTop: 8,
+    fontSize: 13,
+    color: PALETTE.grayText,
+    textAlign: "center",
+    lineHeight: 18,
   },
   loadingRow: {
     marginTop: 6,
