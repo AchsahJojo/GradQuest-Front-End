@@ -1,6 +1,11 @@
 import React from "react";
 import { render, fireEvent, waitFor } from "@testing-library/react-native";
 import StatementScreen from "../StatementScreen";
+import { pickResumeFile } from "../../lib/pickResumeFile";
+
+jest.mock("../../lib/pickResumeFile", () => ({
+  pickResumeFile: jest.fn(),
+}));
 
 const mockGoBack = jest.fn();
 let mockParams = {};
@@ -25,6 +30,8 @@ describe("StatementScreen", () => {
   beforeEach(() => {
     mockParams = { schoolId: 6, schoolName: "California State University, Fullerton", programName: "Computer Science, M.S." };
     global.fetch.mockReset();
+    pickResumeFile.mockReset();
+    pickResumeFile.mockResolvedValue({ canceled: true });
   });
 
   test("shows no statement required for a program that does not ask for one", async () => {
@@ -443,6 +450,60 @@ describe("StatementScreen", () => {
     expect(await findByText("Stored résumé deleted.")).toBeTruthy();
     expect(queryByText("Achsah_resume.pdf")).toBeNull();
     expect(await findByLabelText("Upload resume")).toBeTruthy();
+  });
+
+  test("Upload resume posts the picked file after delete without the paste-only fallback", async () => {
+    const file = new File(["pdf-bytes"], "new-resume.pdf", { type: "application/pdf" });
+    pickResumeFile.mockResolvedValue({
+      canceled: false,
+      name: "new-resume.pdf",
+      mimeType: "application/pdf",
+      file,
+      uri: null,
+    });
+
+    global.fetch.mockImplementation((url, options) => {
+      const href = String(url);
+      if (href.endsWith("/api/sop/programs")) {
+        return jsonResponse({ sopRequired: true, pageStatus: "ok", message: "Read the public program page." });
+      }
+      if (href.endsWith("/api/sop/resume") && options?.method === "DELETE") {
+        return jsonResponse({ deleted: true });
+      }
+      if (href.endsWith("/api/sop/resume") && options?.method === "POST") {
+        return jsonResponse({
+          stored: true,
+          filename: "new-resume.pdf",
+          source: "file",
+          uploadedAt: "2026-12-15T19:00:00",
+        });
+      }
+      if (href.endsWith("/api/sop/resume") && (!options || !options.method || options.method === "GET")) {
+        return jsonResponse({
+          stored: true,
+          filename: "Achsah_resume.pdf",
+          source: "file",
+          uploadedAt: "2026-12-06T21:00:00",
+        });
+      }
+      return jsonResponse({}, false);
+    });
+
+    const { findByText, findByLabelText, queryByText } = render(<StatementScreen />);
+    fireEvent.press(await findByLabelText("Delete my résumé"));
+    fireEvent.press(await findByLabelText("Confirm delete résumé"));
+    expect(await findByLabelText("Upload resume")).toBeTruthy();
+
+    fireEvent.press(await findByLabelText("Upload resume"));
+    await waitFor(() => {
+      const uploadCall = global.fetch.mock.calls.find(
+        ([url, options]) => String(url).endsWith("/api/sop/resume") && options?.method === "POST",
+      );
+      expect(uploadCall).toBeTruthy();
+      expect(uploadCall[1].body).toBeInstanceOf(FormData);
+    });
+    expect(await findByText("new-resume.pdf")).toBeTruthy();
+    expect(queryByText("File upload is unavailable here. Paste the resume text instead.")).toBeNull();
   });
 
   test("loads a saved draft on mount and shows the saved-draft affordance", async () => {
