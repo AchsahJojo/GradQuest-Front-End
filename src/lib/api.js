@@ -30,6 +30,8 @@ const API = {
   LOGIN_DISCORD: `${BASE_URL}/oauth2/authorization/discord`,
   OAUTH_FINAL: `${BASE_URL}/oauth2/final`,
   AUTH_PROVIDERS: `${BASE_URL}/api/auth/providers`,
+  AUTH_SIGNUP: `${BASE_URL}/api/auth/signup`,
+  AUTH_LOGIN: `${BASE_URL}/api/auth/login`,
   ME: `${BASE_URL}/api/me`,
   LOGOUT: `${BASE_URL}/api/logout`,
   DEV_LOGIN: `${BASE_URL}/dev/login`,

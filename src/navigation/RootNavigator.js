@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 // Screens
 import HomeScreen from "../screens/HomeScreen";
 import OAuthScreen from "../screens/OAuthScreen";
+import SignUpScreen from "../screens/SignUpScreen";
 import DashboardScreen from "../screens/DashboardScreen";
 import SavedApplicationsScreen from "../screens/SavedApplicationsScreen";
 import ReminderScreen from "../screens/ReminderScreen";
@@ -87,8 +88,9 @@ export default function RootNavigator() {
       {/* Entry screen */}
       <Stack.Screen name="Home" component={HomeScreen} />
 
-      {/* OAuth login */}
+      {/* OAuth / email login */}
       <Stack.Screen name="OAuth" component={OAuthScreen} />
+      <Stack.Screen name="SignUp" component={SignUpScreen} />
 
       {/* Onboarding & main app */}
       <Stack.Screen name="ProfileIntake" component={ProfileIntake} />
