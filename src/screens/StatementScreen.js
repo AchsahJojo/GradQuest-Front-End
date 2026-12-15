@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { apiFetch } from "../lib/api";
+import { pickResumeFile } from "../lib/pickResumeFile";
 
 const PALETTE = {
   blueDark: "#053F7C",
@@ -209,28 +210,21 @@ export default function StatementScreen() {
 
   async function uploadFile() {
     setActionError("");
-    let DocumentPicker;
-    try {
-      DocumentPicker = await import("expo-document-picker");
-    } catch {
+    const picked = await pickResumeFile();
+    if (picked.unavailable) {
       setActionError("File upload is unavailable here. Paste the resume text instead.");
       return;
     }
-    const result = await DocumentPicker.getDocumentAsync({
-      type: ["application/pdf", "text/plain"],
-      copyToCacheDirectory: true,
-    });
-    if (result.canceled || !result.assets?.[0]) return;
-    const asset = result.assets[0];
+    if (picked.canceled) return;
     const form = new FormData();
     form.append("schoolId", String(schoolId));
-    if (asset.file) {
-      form.append("file", asset.file, asset.name || "resume");
+    if (picked.file) {
+      form.append("file", picked.file, picked.name || "resume");
     } else {
       form.append("file", {
-        uri: asset.uri,
-        name: asset.name || "resume",
-        type: asset.mimeType || "application/octet-stream",
+        uri: picked.uri,
+        name: picked.name || "resume",
+        type: picked.mimeType || "application/octet-stream",
       });
     }
     const res = await apiFetch("/api/sop/resume", { method: "POST", body: form });
@@ -244,8 +238,8 @@ export default function StatementScreen() {
     } catch {
       body = {};
     }
-    const meta = applyResumeMeta(body, asset.name || "Resume uploaded");
-    setFileName(meta.name || asset.name || "Resume uploaded");
+    const meta = applyResumeMeta(body, picked.name || "Resume uploaded");
+    setFileName(meta.name || picked.name || "Resume uploaded");
     setUploadedAt(meta.uploaded);
     setDeletedNote("");
   }
