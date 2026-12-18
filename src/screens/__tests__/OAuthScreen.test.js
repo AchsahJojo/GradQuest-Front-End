@@ -13,6 +13,13 @@ jest.mock("@react-navigation/native", () => ({
 
 jest.mock("react-native-webview", () => ({ WebView: () => null }));
 
+jest.mock("@expo/vector-icons", () => {
+  const React = require("react");
+  const { Text } = require("react-native");
+  const MockIcon = ({ name }) => React.createElement(Text, null, name);
+  return { FontAwesome: MockIcon, Ionicons: MockIcon };
+});
+
 jest.mock("../../lib/api", () => ({
   __esModule: true,
   apiFetch: (path, options = {}) => global.fetch(`http://api.test${path}`, { credentials: "include", ...options }),
@@ -95,12 +102,14 @@ describe("OAuthScreen", () => {
     return mockReset.mock.calls[0][0].routes[0].name;
   };
 
-  it("shows neutral welcome copy for new and returning users", async () => {
+  it("shows welcome-back copy for new and returning users", async () => {
     mockBackend({ preferencesStatus: 200 });
     const { findByText } = renderScreen();
-    expect(await findByText("Welcome to GradQuest")).toBeTruthy();
+    expect(await findByText("Welcome back")).toBeTruthy();
     expect(
-      await findByText("Sign in with GitHub to get started or pick up where you left off.")
+      await findByText(
+        "Sign in to keep shortlisting programs and drafting your statement of purpose."
+      )
     ).toBeTruthy();
   });
 
@@ -115,8 +124,8 @@ describe("OAuthScreen", () => {
     });
 
     try {
-      const { findByText } = renderScreen();
-      fireEvent.press(await findByText("GitHub"));
+      const { findByLabelText } = renderScreen();
+      fireEvent.press(await findByLabelText("Continue with GitHub"));
       await waitFor(() =>
         expect(assign).toHaveBeenCalledWith("http://api.test/oauth2/authorization/github")
       );
@@ -139,11 +148,11 @@ describe("OAuthScreen", () => {
     expect(await devLogin()).toBe("ProfileIntake");
   });
 
-  it("shows Sign up with the GitHub-less hint and navigates to SignUp", async () => {
+  it("navigates to SignUp from Create an account", async () => {
     mockBackend({ preferencesStatus: 200 });
-    const { findByText } = renderScreen();
-    expect(await findByText("Don't have GitHub? Just sign up with us!")).toBeTruthy();
-    fireEvent.press(await findByText("Sign up"));
+    const { findByText, findByLabelText } = renderScreen();
+    expect(await findByText(/New to GradQuest\?/)).toBeTruthy();
+    fireEvent.press(await findByLabelText("Create an account"));
     expect(mockNavigate).toHaveBeenCalledWith("SignUp");
   });
 
@@ -183,10 +192,10 @@ describe("OAuthScreen", () => {
       });
     });
 
-    const { findByText, getByPlaceholderText } = renderScreen();
-    fireEvent.changeText(getByPlaceholderText("Email"), "user@example.com");
-    fireEvent.changeText(getByPlaceholderText("Password"), "password1");
-    fireEvent.press(await findByText("Sign in with email"));
+    const { findByLabelText, getByLabelText } = renderScreen();
+    fireEvent.changeText(getByLabelText("Email"), "user@example.com");
+    fireEvent.changeText(getByLabelText("Password"), "password1");
+    fireEvent.press(await findByLabelText("Sign in"));
 
     await waitFor(() => expect(mockReset).toHaveBeenCalled());
     expect(sharedMe).toMatchObject({ authenticated: true, userId: 9 });
